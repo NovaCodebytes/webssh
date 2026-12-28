@@ -30,13 +30,13 @@ elle donne accès à vos serveurs.
 
       ssh -L 3000:127.0.0.1:3000 utilisateur@ip_du_vps
 
-- Pour un vrai site en HTTPS (Debian ou Ubuntu) : créez un sous-domaine gratuit sur
-  https://www.duckdns.org pointant vers l'IP du VPS, copiez ce dossier sur le VPS, puis
+- Pour un vrai site en HTTPS (Debian ou Ubuntu) : copiez ce dossier sur le VPS, puis
 
-      sudo bash install.sh monnom.duckdns.org
+      sudo bash install.sh
 
-  Le script installe Node.js et Caddy, crée votre compte et démarre le site.
-  Relancez-le pour mettre à jour : vos données sont conservées.
+  Le script installe Node.js et Caddy, crée votre compte et démarre le site sur une adresse
+  gratuite tirée de l'IP (service sslip.io). Avec votre propre domaine :
+  `sudo bash install.sh ssh.exemple.fr`. Relancez-le pour mettre à jour : vos données sont conservées.
 
 Variables : `PORT` (3000), `HOST` (127.0.0.1), `DATA_DIR`, `COOKIE_SECURE`, `TRUST_PROXY`, `ALLOW_REGISTRATION`.
 

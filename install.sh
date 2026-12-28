@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Installe WebSSH en site HTTPS sur un VPS Debian ou Ubuntu.
-# Usage : sudo bash install.sh monnom.duckdns.org
+# Usage : sudo bash install.sh [domaine]   (sans domaine : adresse gratuite via sslip.io)
 set -euo pipefail
 
 DOMAIN="${1:-}"
 SRC="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" = 0 ] || { echo "Lancez ce script avec sudo."; exit 1; }
-[[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "Usage : sudo bash install.sh monnom.duckdns.org"; exit 1; }
+if [ -z "$DOMAIN" ]; then
+  command -v curl >/dev/null || { apt-get update; apt-get install -y curl ca-certificates; }
+  IP="$(curl -4fsS https://api.ipify.org)"
+  # sslip.io : 203-0-113-7.sslip.io pointe vers 203.0.113.7, sans inscription.
+  DOMAIN="${IP//./-}.sslip.io"
+fi
+[[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "Domaine invalide : $DOMAIN"; exit 1; }
 if ! command -v caddy >/dev/null && ss -ltn | grep -qE ':(80|443)\s'; then
   echo "Les ports 80 ou 443 sont déjà utilisés (autre serveur web ?). Installation arrêtée."; exit 1
 fi
