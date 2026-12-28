@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebSSH</title>
+  <link rel="stylesheet" href="/xterm.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <form id="login" class="card" hidden>
+    <h1>WebSSH</h1>
+    <label>Identifiant <input name="username" autocomplete="username" required></label>
+    <label>Mot de passe <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Se connecter</button>
+    <button type="button" id="register">Créer le compte</button>
+    <p class="error"></p>
+  </form>
+
+  <div id="app" hidden>
+    <aside>
+      <header><strong>WebSSH</strong><button id="logout">Déconnexion</button></header>
+      <input id="search" type="search" placeholder="Rechercher un serveur">
+      <label class="check"><input type="checkbox" id="onlyFav"> Favoris uniquement</label>
+      <ul id="list"></ul>
+      <button id="add" class="primary">+ Ajouter un serveur</button>
+    </aside>
+    <main>
+      <nav>
+        <span id="title">Choisissez un serveur</span>
+        <button id="tabTerm" disabled>Terminal SSH</button>
+        <button id="tabFiles" disabled>Fichiers SFTP</button>
+      </nav>
+      <section id="term" hidden></section>
+      <section id="files" hidden>
+        <div class="bar">
+          <button id="up" title="Dossier parent">↑</button>
+          <input id="path" aria-label="Chemin">
+          <button id="refresh">Actualiser</button>
+          <button id="mkdir">Nouveau dossier</button>
+          <label class="button">Envoyer des fichiers <input id="upload" type="file" multiple hidden></label>
+        </div>
+        <p id="status" role="status"></p>
+        <table><thead><tr><th>Nom</th><th>Taille</th><th>Modifié</th><th>Droits</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="dialog">
+    <form id="serverForm">
+      <h2></h2>
+      <label>Nom <input name="name" required placeholder="Mon VPS"></label>
+      <label>Adresse (IP ou domaine) <input name="host" required></label>
+      <label>Port <input name="port" type="number" value="22" min="1" max="65535" required></label>
+      <label>Utilisateur <input name="username" required placeholder="root"></label>
+      <label>Authentification
+        <select name="auth"><option value="password">Mot de passe</option><option value="key">Clé privée</option></select>
+      </label>
+      <label data-auth="password">Mot de passe SSH <input name="password" type="password" autocomplete="new-password"></label>
+      <label data-auth="key">Clé privée <textarea name="privateKey" rows="5" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></label>
+      <label data-auth="key">Phrase secrète (si la clé en a une) <input name="passphrase" type="password" autocomplete="new-password"></label>
+      <p class="hint"></p>
+      <p class="error"></p>
+      <div class="actions">
+        <button type="button" id="delete" class="danger">Supprimer</button>
+        <button type="button" id="forget">Oublier l'empreinte</button>
+        <span></span>
+        <button type="button" id="cancel">Annuler</button>
+        <button class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/xterm.js"></script>
+  <script src="/addon-fit.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
