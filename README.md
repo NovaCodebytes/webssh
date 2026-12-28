@@ -30,17 +30,15 @@ elle donne accès à vos serveurs.
 
       ssh -L 3000:127.0.0.1:3000 utilisateur@ip_du_vps
 
-- Avec un nom de domaine : Caddy (gratuit) fournit le HTTPS. Créez d'abord votre compte
-  par le tunnel, puis lancez l'application avec `COOKIE_SECURE=1 npm start` et ce Caddyfile :
+- Pour un vrai site en HTTPS (Debian ou Ubuntu) : créez un sous-domaine gratuit sur
+  https://www.duckdns.org pointant vers l'IP du VPS, copiez ce dossier sur le VPS, puis
 
-      ssh.exemple.fr {
-          reverse_proxy 127.0.0.1:3000
-      }
+      sudo bash install.sh monnom.duckdns.org
 
-  Derrière ce proxy, la limite d'essais de connexion (10 par 15 minutes) est partagée
-  entre tous les visiteurs.
+  Le script installe Node.js et Caddy, crée votre compte et démarre le site.
+  Relancez-le pour mettre à jour : vos données sont conservées.
 
-Variables : `PORT` (3000), `HOST` (127.0.0.1), `DATA_DIR`, `COOKIE_SECURE`, `ALLOW_REGISTRATION`.
+Variables : `PORT` (3000), `HOST` (127.0.0.1), `DATA_DIR`, `COOKIE_SECURE`, `TRUST_PROXY`, `ALLOW_REGISTRATION`.
 
 ## Limites
 

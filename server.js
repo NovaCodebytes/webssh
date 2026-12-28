@@ -133,7 +133,9 @@ async function api(req, res, url) {
   if (req.method !== 'GET' && !sameOrigin(req)) throw fail(403, 'Origine refusée');
 
   if (route === 'POST /api/register' || route === 'POST /api/login') {
-    const ip = req.socket.remoteAddress;
+    // Derrière Caddy (TRUST_PROXY=1), la vraie adresse du visiteur est dans X-Forwarded-For.
+    const forwarded = process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for'];
+    const ip = forwarded ? forwarded.split(',').pop().trim() : req.socket.remoteAddress;
     if (auth.tooMany(ip)) throw fail(429, 'Trop d\'essais, réessayez dans 15 minutes');
     const b = await body(req);
     const username = String(b.username || '').trim().toLowerCase();
