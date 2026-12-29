@@ -8,12 +8,12 @@ Comptes et données : Supabase. Hébergement du Node.js : Render (offres gratuit
 1. Créez un projet sur https://supabase.com (région Europe).
 2. SQL Editor : collez le contenu de `schema.sql`, puis Run.
 3. Authentication > Users > Add user : votre e-mail et un mot de passe long, avec "Auto Confirm User".
-4. Notez l'URL du projet (`https://xxxx.supabase.co`) et la clé **secrète** (Settings > API Keys, `sb_secret_…`).
+4. Notez l'URL du projet (`https://xxxx.supabase.co`) et la clé **publishable** (Settings > API Keys, `sb_publishable_…`).
 
 ## 2. Render
 
 1. https://render.com : New > Blueprint, puis choisissez ce dépôt.
-2. Saisissez `SUPABASE_URL`, `SUPABASE_SECRET_KEY` et `ALLOWED_EMAILS` (votre e-mail).
+2. Saisissez `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` et `ALLOWED_EMAILS` (votre e-mail).
 3. Déployez, puis ouvrez l'adresse `https://….onrender.com`.
 
 ## Limites des offres gratuites

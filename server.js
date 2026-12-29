@@ -4,7 +4,7 @@ const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const { WebSocketServer } = require('ws');
-const { rest, encrypt } = require('./db');
+const { context, rest, encrypt } = require('./db');
 const auth = require('./auth');
 const ssh = require('./ssh');
 
@@ -139,7 +139,7 @@ async function api(req, res, url) {
     const user = await auth.login(String(b.username || '').trim().toLowerCase(), String(b.password || ''));
     if (!user) throw fail(401, 'E-mail ou mot de passe incorrect');
     auth.clearAttempts(ip);
-    setCookie(res, await auth.createSession(user), auth.MAX_AGE);
+    setCookie(res, auth.createSession(user), auth.MAX_AGE);
     return json(res, 200, { username: user.username });
   }
 
@@ -148,11 +148,12 @@ async function api(req, res, url) {
   if (!user) throw fail(401, 'Non connecté');
 
   if (route === 'POST /api/logout') {
-    await auth.destroySession(user.session);
+    auth.destroySession(user.session);
     for (const ws of wss.clients) if (ws.session === user.session) ws.close();
     setCookie(res, '', 0);
     return json(res, 200, { ok: true });
   }
+  context.enterWith(user);
   if (route === 'GET /api/servers') {
     const rows = await rest(`servers?user_id=eq.${user.id}`);
     rows.sort((a, b) => b.favorite - a.favorite || a.name.localeCompare(b.name));
@@ -196,7 +197,7 @@ const httpServer = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   try {
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (url.pathname.startsWith('/api/')) return await context.run(null, () => api(req, res, url));
     const file = req.method === 'GET' && FILES[url.pathname];
     if (!file) throw fail(404, 'Introuvable');
     const data = await fs.promises.readFile(file[0]);
@@ -215,12 +216,13 @@ const httpServer = http.createServer(async (req, res) => {
 httpServer.requestTimeout = 0;
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-httpServer.on('upgrade', async (req, socket, head) => {
+httpServer.on('upgrade', (req, socket, head) => context.run(null, async () => {
   socket.on('error', () => {});
   try {
     const m = /^\/terminal\/(\d+)$/.exec(req.url);
     const user = sameOrigin(req) && await auth.currentUser(req);
     if (!m || !user) return socket.destroy();
+    context.enterWith(user);
     const server = await ownServer(user, m[1]);
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.session = user.session;
@@ -230,6 +232,6 @@ httpServer.on('upgrade', async (req, socket, head) => {
   } catch {
     socket.destroy();
   }
-});
+}));
 
 httpServer.listen(PORT, HOST, () => console.log(`WebSSH prêt : http://localhost:${PORT}`));

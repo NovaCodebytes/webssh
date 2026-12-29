@@ -1,5 +1,5 @@
--- À coller dans Supabase : SQL Editor, puis Run.
-create table if not exists servers (
+-- À exécuter dans Supabase (SQL Editor). Chaque utilisateur ne voit que ses serveurs.
+create table if not exists public.webssh_servers (
   id bigint generated always as identity primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
@@ -11,13 +11,8 @@ create table if not exists servers (
   fingerprint text,
   favorite boolean not null default false
 );
-create table if not exists sessions (
-  token text primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  email text not null,
-  expires bigint not null
-);
--- Personne n'accède aux tables avec la clé publique ; seul le serveur (clé secrète) le peut.
-alter table servers enable row level security;
-alter table sessions enable row level security;
-grant select, insert, update, delete on servers, sessions to service_role;
+alter table public.webssh_servers enable row level security;
+create policy "webssh_own_rows" on public.webssh_servers for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.webssh_servers from anon;
+grant select, insert, update, delete on public.webssh_servers to authenticated;
