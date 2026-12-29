@@ -23,6 +23,7 @@ const FILES = {
   '/addon-fit.js': [mod('@xterm/addon-fit/lib/addon-fit.js'), 'text/javascript'],
 };
 
+const MAX_EDIT = 1024 * 1024;
 const fail = (status, message) => Object.assign(new Error(message), { status });
 const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -109,8 +110,32 @@ async function files(req, res, url, server, action) {
       // Les fichiers vides n'ont rien à lire.
       return stats.size ? pipeline(sftp.createReadStream(target, { end: stats.size - 1 }), res) : res.end();
     }
+    if (req.method === 'GET' && action === 'read') {
+      const stats = await call('stat', target);
+      if ((stats.mode & 0o170000) !== 0o100000) throw fail(400, "Ce n'est pas un fichier");
+      if (stats.size > MAX_EDIT) throw fail(413, 'Fichier trop gros pour l\'éditeur (1 Mo maximum)');
+      const chunks = [];
+      let size = 0;
+      // Lit jusqu'à la fin : certains fichiers (/proc…) annoncent une taille de 0.
+      for await (const chunk of sftp.createReadStream(target)) {
+        size += chunk.length;
+        if (size > MAX_EDIT) throw fail(413, 'Fichier trop gros pour l\'éditeur (1 Mo maximum)');
+        chunks.push(chunk);
+      }
+      const data = Buffer.concat(chunks);
+      let content;
+      try {
+        if (data.includes(0)) throw new Error('binaire');
+        content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
+      } catch { throw fail(415, "Ce fichier n'est pas du texte : téléchargez-le"); }
+      return json(res, 200, { content });
+    }
     if (req.method === 'PUT' && action === 'upload') {
-      await pipeline(req, sftp.createWriteStream(target));
+      // Sans ceci, la bibliothèque SSH remplacerait les droits du fichier par 666.
+      let mode = 0o644;
+      try { mode = (await call('stat', target)).mode & 0o7777; }
+      catch (e) { if (e.code !== 2) throw e; }
+      await pipeline(req, sftp.createWriteStream(target, { mode }));
       return json(res, 200, { ok: true });
     }
     if (req.method === 'POST') {

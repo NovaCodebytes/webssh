@@ -192,11 +192,13 @@ function row(f) {
   const download = () => { location.href = filesUrl('download', full); };
   return el('tr', {},
     el('td', {}, el('button', { className: 'entry', textContent: `${f.dir ? '📁' : '📄'} ${f.name}${f.link ? ' ↗' : ''}`,
-      onclick: () => f.dir ? list(full) : download() })),
+      onclick: () => f.dir ? list(full) : edit(full) })),
     el('td', { textContent: f.dir ? '' : size(f.size) }),
     el('td', { textContent: new Date(f.mtime * 1000).toLocaleString('fr-FR') }),
     el('td', { textContent: f.mode }),
     el('td', { className: 'act' },
+      ...(f.dir ? [] : [el('button', { textContent: 'Modifier', onclick: () => edit(full) }),
+        el('button', { textContent: 'Télécharger', onclick: download })]),
       el('button', { textContent: 'Renommer', onclick: () => {
         const name = prompt('Nouveau nom', f.name);
         if (name && name !== f.name) change('rename', { path: full, to: join(name) });
@@ -206,6 +208,56 @@ function row(f) {
         if (confirm(`Supprimer ${f.name} ?`)) change('delete', { path: full, dir: f.dir && !f.link });
       } })));
 }
+/* Éditeur */
+let opened = null; // { id, path, saved, crlf }
+const note = (text, error) => { $('#editorStatus').textContent = text; $('#editorStatus').className = error ? 'error' : 'hint'; };
+const dirty = () => opened && $('#editorText').value !== opened.saved;
+
+async function edit(path) {
+  const id = current.id;
+  status('Ouverture…');
+  try {
+    const { content } = await api(filesUrl('read', path, id));
+    if (current?.id !== id) return;
+    // La zone de texte ne garde que des fins de ligne LF : on retient le format d'origine.
+    $('#editorText').value = content;
+    opened = { id, path, saved: $('#editorText').value, crlf: content.includes('\r\n') };
+    $('#editorName').textContent = path;
+    note('');
+    status('');
+    $('#editor').showModal();
+    $('#editorText').setSelectionRange(0, 0);
+    $('#editorText').scrollTop = 0;
+  } catch (e) { status(e.message, true); }
+}
+async function save() {
+  const file = opened, text = $('#editorText').value;
+  if (!file || $('#editorSave').disabled) return;
+  $('#editorSave').disabled = true;
+  note('Enregistrement…');
+  try {
+    const res = await fetch(filesUrl('upload', file.path, file.id),
+      { method: 'PUT', body: file.crlf ? text.replace(/\n/g, '\r\n') : text });
+    if (!res.ok) throw new Error((await res.json()).error);
+    file.saved = text;
+    note('Enregistré');
+    if (current?.id === file.id) await list(cwd);
+  } catch (e) { note('Échec : ' + e.message, true); }
+  $('#editorSave').disabled = false;
+}
+function closeEditor() {
+  if (dirty() && !confirm('Fermer sans enregistrer les modifications ?')) return;
+  opened = null;
+  $('#editor').close();
+}
+$('#editorSave').onclick = save;
+$('#editorClose').onclick = closeEditor;
+$('#editor').oncancel = (e) => { e.preventDefault(); closeEditor(); };
+$('#editor').onkeydown = (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+};
+window.onbeforeunload = (e) => { if (dirty()) e.preventDefault(); };
+
 async function change(action, data) {
   try {
     await api(filesUrl(action), 'POST', data);

@@ -70,6 +70,16 @@
     </form>
   </dialog>
 
+  <dialog id="editor">
+    <div class="bar"><strong id="editorName"></strong><span id="editorStatus" role="status"></span></div>
+    <textarea id="editorText" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Contenu du fichier"></textarea>
+    <div class="actions">
+      <span></span>
+      <button type="button" id="editorClose">Fermer</button>
+      <button type="button" id="editorSave" class="primary">Enregistrer</button>
+    </div>
+  </dialog>
+
   <script src="/xterm.js"></script>
   <script src="/addon-fit.js"></script>
   <script src="/app.js"></script>

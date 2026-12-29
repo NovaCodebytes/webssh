@@ -43,3 +43,7 @@ dialog h2 { margin:0; }
 .actions { display:flex; gap:8px; flex-wrap:wrap; }
 .actions span { flex:1; }
 @media (max-width:700px) { #app { grid-template-columns:1fr; grid-template-rows:40vh 60vh; } th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display:none; } }
+#editor { width:min(1100px, 96vw); }
+#editor[open] { display:flex; flex-direction:column; gap:10px; height:90vh; }
+#editorName { flex:1; overflow-wrap:anywhere; }
+#editorText { flex:1; resize:none; font:13px Menlo, monospace; white-space:pre; tab-size:4; }
