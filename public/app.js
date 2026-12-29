@@ -22,23 +22,20 @@ function el(tag, props = {}, ...children) {
 async function showLogin() {
   closeTerminal();
   current = null;
-  const me = await api('/api/me');
   $('#app').hidden = true;
   $('#login').hidden = false;
-  $('#register').hidden = !me.canRegister;
 }
-async function sign(action) {
+async function sign() {
   const form = $('#login');
   if (!form.reportValidity()) return;
   try {
-    await api('/api/' + action, 'POST', Object.fromEntries(new FormData(form)));
+    await api('/api/login', 'POST', Object.fromEntries(new FormData(form)));
     form.reset();
     form.querySelector('.error').textContent = '';
     start();
   } catch (e) { form.querySelector('.error').textContent = e.message; }
 }
-$('#login').onsubmit = (e) => { e.preventDefault(); sign('login'); };
-$('#register').onclick = () => sign('register');
+$('#login').onsubmit = (e) => { e.preventDefault(); sign(); };
 $('#logout').onclick = async () => { await api('/api/logout', 'POST'); location.reload(); };
 
 async function start() {

@@ -1,25 +1,27 @@
 // Connexions SSH (terminal) et SFTP (fichiers).
 const crypto = require('node:crypto');
 const { Client } = require('ssh2');
-const { db, decrypt } = require('./db');
+const { rest, decrypt } = require('./db');
 
 function connect(server) {
   return new Promise((resolve, reject) => {
     const conn = new Client();
     const secret = decrypt(server.secret);
     let failure = null;
+    let saved = Promise.resolve();
     const options = {
       host: server.host, port: server.port, username: server.username,
       readyTimeout: 20000, keepaliveInterval: 15000, tryKeyboard: server.auth === 'password',
       // Empreinte mémorisée à la 1re connexion ; refus si elle change ensuite.
       hostVerifier: (key) => {
         const fp = 'SHA256:' + crypto.createHash('sha256').update(key).digest('base64').replace(/=+$/, '');
-        const row = db.prepare('SELECT fingerprint FROM servers WHERE id = ?').get(server.id);
-        if (!row.fingerprint) {
-          db.prepare('UPDATE servers SET fingerprint = ? WHERE id = ?').run(fp, server.id);
+        if (!server.fingerprint) {
+          server.fingerprint = fp;
+          saved = rest(`servers?id=eq.${server.id}`, { method: 'PATCH', body: { fingerprint: fp } });
+          saved.catch(() => {});
           return true;
         }
-        if (row.fingerprint === fp) return true;
+        if (server.fingerprint === fp) return true;
         failure = new Error(`L'empreinte du serveur a changé (${fp}). Connexion refusée. ` +
           'Si vous avez réinstallé le VPS, cliquez sur "Oublier l\'empreinte" dans Modifier.');
         return false;
@@ -32,7 +34,7 @@ function connect(server) {
       options.password = secret.password;
     }
     conn.on('keyboard-interactive', (n, i, l, prompts, done) => done(prompts.map(() => secret.password)));
-    conn.on('ready', () => resolve(conn));
+    conn.on('ready', () => saved.then(() => resolve(conn), (e) => { conn.end(); reject(e); }));
     conn.on('error', (e) => reject(failure || e));
     conn.on('close', () => reject(failure || new Error('Connexion fermée par le serveur')));
     try { conn.connect(options); } catch (e) { reject(e); }

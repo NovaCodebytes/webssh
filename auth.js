@@ -1,40 +1,37 @@
-// Comptes, mots de passe (scrypt) et sessions par cookie.
+// Comptes Supabase Auth et sessions par cookie.
 const crypto = require('node:crypto');
-const { promisify } = require('node:util');
-const { db } = require('./db');
+const { supabase, rest } = require('./db');
 
-const scrypt = promisify(crypto.scrypt);
 const WEEK = 7 * 24 * 3600 * 1000;
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+// Seules ces adresses peuvent entrer, même si quelqu'un d'autre crée un compte Supabase.
+const ALLOWED = (process.env.ALLOWED_EMAILS || '').toLowerCase().split(',').map((e) => e.trim()).filter(Boolean);
 
-async function hashPassword(pw) {
-  const salt = crypto.randomBytes(16);
-  return salt.toString('hex') + ':' + (await scrypt(pw, salt, 64)).toString('hex');
+async function login(email, password) {
+  if (!ALLOWED.includes(email)) return null;
+  try {
+    const out = await supabase('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
+    return { id: out.user.id, username: email };
+  } catch (e) {
+    if (e.supabaseStatus === 400) return null;
+    throw e;
+  }
 }
-async function checkPassword(pw, stored) {
-  const [salt, hash] = stored.split(':');
-  const test = await scrypt(pw, Buffer.from(salt, 'hex'), 64);
-  return crypto.timingSafeEqual(test, Buffer.from(hash, 'hex'));
-}
-
-function createSession(userId) {
+async function createSession(user) {
   const token = crypto.randomBytes(32).toString('base64url');
-  db.prepare('DELETE FROM sessions WHERE expires < ?').run(Date.now());
-  db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(sha(token), userId, Date.now() + WEEK);
+  await rest(`sessions?expires=lt.${Date.now()}`, { method: 'DELETE' });
+  await rest('sessions', { method: 'POST',
+    body: { token: sha(token), user_id: user.id, email: user.username, expires: Date.now() + WEEK } });
   return token;
 }
-function readToken(req) {
+async function currentUser(req) {
   const m = /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.cookie || '');
-  return m ? m[1] : null;
+  if (!m) return null;
+  const [s] = await rest(`sessions?token=eq.${sha(m[1])}&expires=gt.${Date.now()}`);
+  if (!s || !ALLOWED.includes(s.email)) return null;
+  return { id: s.user_id, username: s.email, session: s.token };
 }
-function currentUser(req) {
-  const token = readToken(req);
-  if (!token) return null;
-  return db.prepare(`SELECT u.id, u.username, s.token AS session FROM sessions s
-    JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?`)
-    .get(sha(token), Date.now()) || null;
-}
-const destroySession = (hashed) => db.prepare('DELETE FROM sessions WHERE token = ?').run(hashed);
+const destroySession = (hashed) => rest(`sessions?token=eq.${hashed}`, { method: 'DELETE' });
 
 // Anti force brute : 10 essais par adresse IP toutes les 15 minutes.
 const attempts = new Map();
@@ -46,5 +43,5 @@ function tooMany(ip) {
   return list.length > 10;
 }
 
-module.exports = { hashPassword, checkPassword, createSession, currentUser, destroySession, tooMany,
+module.exports = { login, createSession, currentUser, destroySession, tooMany,
   clearAttempts: (ip) => attempts.delete(ip), MAX_AGE: WEEK / 1000 };

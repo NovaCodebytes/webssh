@@ -1,31 +1,29 @@
-// Base de données (SQLite intégré à Node) et chiffrement des secrets.
-const fs = require('node:fs');
-const path = require('node:path');
+// Base de données Supabase (API REST) et chiffrement des secrets.
 const crypto = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
 
-const DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+const { SUPABASE_URL, SUPABASE_SECRET_KEY, MASTER_KEY } = process.env;
+if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) throw new Error('SUPABASE_URL et SUPABASE_SECRET_KEY sont obligatoires');
+if (!MASTER_KEY || MASTER_KEY.length < 32) throw new Error('MASTER_KEY doit faire au moins 32 caractères');
+const BASE = SUPABASE_URL.replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
+const KEY = crypto.createHash('sha256').update(MASTER_KEY).digest();
 
-const keyFile = path.join(DIR, 'master.key');
-if (!fs.existsSync(keyFile)) fs.writeFileSync(keyFile, crypto.randomBytes(32), { mode: 0o600 });
-const KEY = fs.readFileSync(keyFile);
+async function supabase(path, { method = 'GET', body } = {}) {
+  const headers = { apikey: SUPABASE_SECRET_KEY, 'Content-Type': 'application/json' };
+  // Les anciennes clés "service_role" (eyJ…) doivent aussi être envoyées ainsi.
+  if (SUPABASE_SECRET_KEY.startsWith('eyJ')) headers.Authorization = `Bearer ${SUPABASE_SECRET_KEY}`;
+  const res = await fetch(BASE + path, {
+    method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw Object.assign(new Error('Erreur Supabase (voir les logs du serveur)'),
+      { supabaseStatus: res.status, detail: text });
+  }
+  return text ? JSON.parse(text) : null;
+}
+const rest = (path, options) => supabase('/rest/v1/' + path, options);
 
-const db = new DatabaseSync(path.join(DIR, 'webssh.db'));
-db.exec(`
-  PRAGMA foreign_keys = ON;
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS sessions (
-    token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    expires INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS servers (
-    id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT NOT NULL,
-    auth TEXT NOT NULL, secret TEXT NOT NULL, fingerprint TEXT, favorite INTEGER NOT NULL DEFAULT 0);
-`);
-
-// AES-256-GCM : chiffre les mots de passe et clés SSH enregistrés.
+// AES-256-GCM : chiffre les mots de passe et clés SSH avant de les envoyer à Supabase.
 function encrypt(obj) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', KEY, iv);
@@ -39,4 +37,4 @@ function decrypt(str) {
   return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
 }
 
-module.exports = { db, encrypt, decrypt };
+module.exports = { supabase, rest, encrypt, decrypt };

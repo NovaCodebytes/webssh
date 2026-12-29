@@ -4,14 +4,13 @@ const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { promisify } = require('node:util');
 const { WebSocketServer } = require('ws');
-const { db, encrypt, decrypt } = require('./db');
+const { rest, encrypt } = require('./db');
 const auth = require('./auth');
 const ssh = require('./ssh');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3000);
 const SECURE = process.env.COOKIE_SECURE === '1';
-const OPEN_SIGNUP = process.env.ALLOW_REGISTRATION === '1';
 
 const mod = (p) => path.join(__dirname, 'node_modules', p);
 const pub = (p) => path.join(__dirname, 'public', p);
@@ -46,10 +45,9 @@ function sameOrigin(req) {
 }
 const setCookie = (res, value, maxAge) => res.setHeader('Set-Cookie',
   `sid=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${SECURE ? '; Secure' : ''}`);
-const userCount = () => db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
 
-function ownServer(user, id) {
-  const row = db.prepare('SELECT * FROM servers WHERE id = ? AND user_id = ?').get(Number(id), user.id);
+async function ownServer(user, id) {
+  const [row] = await rest(`servers?id=eq.${Number(id)}&user_id=eq.${user.id}`);
   if (!row) throw fail(404, 'Serveur introuvable');
   return row;
 }
@@ -132,73 +130,58 @@ async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   if (req.method !== 'GET' && !sameOrigin(req)) throw fail(403, 'Origine refusée');
 
-  if (route === 'POST /api/register' || route === 'POST /api/login') {
-    // Derrière Caddy (TRUST_PROXY=1), la vraie adresse du visiteur est dans X-Forwarded-For.
-    const forwarded = process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for'];
+  if (route === 'POST /api/login') {
+    const forwarded = process.env.TRUST_PROXY === '1' &&
+      (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
     const ip = forwarded ? forwarded.split(',').pop().trim() : req.socket.remoteAddress;
     if (auth.tooMany(ip)) throw fail(429, 'Trop d\'essais, réessayez dans 15 minutes');
     const b = await body(req);
-    const username = String(b.username || '').trim().toLowerCase();
-    const password = String(b.password || '');
-    let user;
-    if (url.pathname === '/api/register') {
-      if (!/^[a-z0-9_.-]{3,32}$/.test(username)) throw fail(400, 'Identifiant : 3 à 32 lettres, chiffres, . _ -');
-      if (password.length < 10) throw fail(400, 'Mot de passe : 10 caractères minimum');
-      const hash = await auth.hashPassword(password);
-      // Vérifié après le calcul, pour éviter deux "premiers comptes" simultanés.
-      if (!OPEN_SIGNUP && userCount() > 0) throw fail(403, 'Les inscriptions sont fermées');
-      if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) throw fail(409, 'Identifiant déjà pris');
-      const r = db.prepare('INSERT INTO users (username, password) VALUES (?, ?)').run(username, hash);
-      user = { id: Number(r.lastInsertRowid), username };
-    } else {
-      user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
-      if (!user || !(await auth.checkPassword(password, user.password)))
-        throw fail(401, 'Identifiant ou mot de passe incorrect');
-    }
+    const user = await auth.login(String(b.username || '').trim().toLowerCase(), String(b.password || ''));
+    if (!user) throw fail(401, 'E-mail ou mot de passe incorrect');
     auth.clearAttempts(ip);
-    setCookie(res, auth.createSession(user.id), auth.MAX_AGE);
+    setCookie(res, await auth.createSession(user), auth.MAX_AGE);
     return json(res, 200, { username: user.username });
   }
 
-  const user = auth.currentUser(req);
-  if (route === 'GET /api/me')
-    return json(res, 200, { username: user?.username || null, canRegister: OPEN_SIGNUP || userCount() === 0 });
+  const user = await auth.currentUser(req);
+  if (route === 'GET /api/me') return json(res, 200, { username: user?.username || null });
   if (!user) throw fail(401, 'Non connecté');
 
   if (route === 'POST /api/logout') {
-    auth.destroySession(user.session);
+    await auth.destroySession(user.session);
     for (const ws of wss.clients) if (ws.session === user.session) ws.close();
     setCookie(res, '', 0);
     return json(res, 200, { ok: true });
   }
   if (route === 'GET /api/servers') {
-    const rows = db.prepare('SELECT * FROM servers WHERE user_id = ? ORDER BY favorite DESC, name COLLATE NOCASE').all(user.id);
+    const rows = await rest(`servers?user_id=eq.${user.id}`);
+    rows.sort((a, b) => b.favorite - a.favorite || a.name.localeCompare(b.name));
     return json(res, 200, rows.map(publicServer));
   }
   if (route === 'POST /api/servers') {
     const s = validate(await body(req));
-    db.prepare('INSERT INTO servers (user_id, name, host, port, username, auth, secret) VALUES (?,?,?,?,?,?,?)')
-      .run(user.id, s.name, s.host, s.port, s.username, s.auth, s.secret);
+    await rest('servers', { method: 'POST', body: { ...s, user_id: user.id } });
     return json(res, 201, { ok: true });
   }
 
   const m = /^\/api\/servers\/(\d+)(?:\/(favorite|forget|files\/(\w+)))?$/.exec(url.pathname);
   if (!m) throw fail(404, 'Introuvable');
-  const server = ownServer(user, m[1]);
+  const server = await ownServer(user, m[1]);
   if (m[3]) return files(req, res, url, server, m[3]);
+  const row = `servers?id=eq.${server.id}&user_id=eq.${user.id}`;
+  const patch = (changes) => rest(row, { method: 'PATCH', body: changes });
   if (req.method === 'POST' && m[2] === 'favorite') {
-    db.prepare('UPDATE servers SET favorite = 1 - favorite WHERE id = ?').run(server.id);
+    await patch({ favorite: !server.favorite });
   } else if (req.method === 'POST' && m[2] === 'forget') {
-    db.prepare('UPDATE servers SET fingerprint = NULL WHERE id = ?').run(server.id);
+    await patch({ fingerprint: null });
     ssh.drop(server.id);
   } else if (req.method === 'PUT' && !m[2]) {
     const s = validate(await body(req), server);
     const moved = s.host !== server.host || s.port !== server.port;
-    db.prepare('UPDATE servers SET name=?, host=?, port=?, username=?, auth=?, secret=?, fingerprint=? WHERE id=?')
-      .run(s.name, s.host, s.port, s.username, s.auth, s.secret, moved ? null : server.fingerprint, server.id);
+    await patch({ ...s, fingerprint: moved ? null : server.fingerprint });
     ssh.drop(server.id);
   } else if (req.method === 'DELETE' && !m[2]) {
-    db.prepare('DELETE FROM servers WHERE id = ?').run(server.id);
+    await rest(row, { method: 'DELETE' });
     ssh.drop(server.id);
   } else {
     throw fail(405, 'Méthode non autorisée');
@@ -224,6 +207,7 @@ const httpServer = http.createServer(async (req, res) => {
     // Codes SFTP : 2 = introuvable, 3 = permission refusée, 4 = échec.
     const sftpMessage = { 2: 'Fichier introuvable', 3: 'Permission refusée',
       4: 'Opération refusée par le serveur (dossier non vide ? nom déjà pris ?)' }[e.code];
+    if (e.detail) console.error('Supabase', e.supabaseStatus, e.detail);
     json(res, e.status || 502, { error: sftpMessage || e.message });
   }
 });
@@ -231,13 +215,13 @@ const httpServer = http.createServer(async (req, res) => {
 httpServer.requestTimeout = 0;
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
-httpServer.on('upgrade', (req, socket, head) => {
+httpServer.on('upgrade', async (req, socket, head) => {
   socket.on('error', () => {});
   try {
     const m = /^\/terminal\/(\d+)$/.exec(req.url);
-    const user = sameOrigin(req) && auth.currentUser(req);
+    const user = sameOrigin(req) && await auth.currentUser(req);
     if (!m || !user) return socket.destroy();
-    const server = ownServer(user, m[1]);
+    const server = await ownServer(user, m[1]);
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.session = user.session;
       ws.on('error', () => {});

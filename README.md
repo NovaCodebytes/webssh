@@ -1,46 +1,32 @@
 # WebSSH
 
-Terminal SSH et gestionnaire SFTP dans le navigateur, avec comptes, serveurs enregistrés et favoris.
-Tout est open source et gratuit : Node.js, SQLite (intégré à Node), ssh2, ws, xterm.js.
+Terminal SSH et SFTP dans le navigateur, avec comptes, serveurs enregistrés et favoris.
+Comptes et données : Supabase. Hébergement du Node.js : Render (offres gratuites).
 
-## Installation sur Mac
+## 1. Supabase
 
-1. Installez Node.js (version LTS, 22.13 minimum) depuis https://nodejs.org
-2. Dans le Terminal, placez-vous dans ce dossier puis lancez :
+1. Créez un projet sur https://supabase.com (région Europe).
+2. SQL Editor : collez le contenu de `schema.sql`, puis Run.
+3. Authentication > Users > Add user : votre e-mail et un mot de passe long, avec "Auto Confirm User".
+4. Notez l'URL du projet (`https://xxxx.supabase.co`) et la clé **secrète** (Settings > API Keys, `sb_secret_…`).
 
-       npm install
-       npm start
+## 2. Render
 
-3. Ouvrez http://localhost:3000 et cliquez sur « Créer le compte ».
+1. https://render.com : New > Blueprint, puis choisissez ce dépôt.
+2. Saisissez `SUPABASE_URL`, `SUPABASE_SECRET_KEY` et `ALLOWED_EMAILS` (votre e-mail).
+3. Déployez, puis ouvrez l'adresse `https://….onrender.com`.
 
-Seul le premier compte peut être créé. Pour autoriser d'autres inscriptions :
-`ALLOW_REGISTRATION=1 npm start`
+## Limites des offres gratuites
 
-## Sauvegarde
+- Render met le site en veille après 15 minutes sans trafic : environ 1 minute pour le réveil.
+- Supabase met le projet en pause après environ une semaine sans activité : bouton "Resume project".
+- `MASTER_KEY` (générée par Render) déchiffre vos mots de passe SSH. Si elle est perdue,
+  il faudra les ressaisir.
+- Les connexions SSH partent des serveurs de Render : votre VPS doit accepter SSH depuis Internet.
 
-Le dossier `data/` contient la base et `master.key`, la clé qui chiffre vos mots de passe SSH.
-Sauvegardez les deux ensemble et ne les partagez jamais.
+## En local
 
-## L'héberger sur un VPS
+Copiez `.env.example` en `.env`, remplissez-le, puis :
 
-L'application n'écoute que sur 127.0.0.1. Ne l'exposez jamais en HTTP sur Internet :
-elle donne accès à vos serveurs.
-
-- Le plus sûr, sans nom de domaine : un tunnel depuis votre Mac, puis http://localhost:3000
-
-      ssh -L 3000:127.0.0.1:3000 utilisateur@ip_du_vps
-
-- Pour un vrai site en HTTPS (Debian ou Ubuntu) : copiez ce dossier sur le VPS, puis
-
-      sudo bash install.sh
-
-  Le script installe Node.js et Caddy, crée votre compte et démarre le site sur une adresse
-  gratuite tirée de l'IP (service sslip.io). Avec votre propre domaine :
-  `sudo bash install.sh ssh.exemple.fr`. Relancez-le pour mettre à jour : vos données sont conservées.
-
-Variables : `PORT` (3000), `HOST` (127.0.0.1), `DATA_DIR`, `COOKIE_SECURE`, `TRUST_PROXY`, `ALLOW_REGISTRATION`.
-
-## Limites
-
-Supprimez le contenu d'un dossier avant le dossier. Envoi de fichiers, pas de dossiers entiers.
-Un envoi interrompu laisse un fichier incomplet sur le serveur.
+    npm install
+    node --env-file=.env server.js
